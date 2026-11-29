@@ -1,8 +1,14 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
+<resources>
     <style name="Base.Theme.NutriSnap" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your light theme here. -->
-        <!-- <item name="colorPrimary">@color/my_light_primary</item> -->
+        <item name="colorPrimary">@color/nutri_primary</item>
+        <item name="colorOnPrimary">@color/nutri_on_primary</item>
+        <item name="colorSecondary">@color/nutri_secondary</item>
+        <item name="colorSurface">@color/nutri_surface</item>
+        <item name="colorOnSurface">@color/nutri_on_surface</item>
+        <item name="android:colorBackground">@color/nutri_background</item>
+        <item name="android:statusBarColor">@color/nutri_background</item>
+        <item name="android:navigationBarColor">@color/nutri_background</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 
     <style name="Theme.NutriSnap" parent="Base.Theme.NutriSnap" />

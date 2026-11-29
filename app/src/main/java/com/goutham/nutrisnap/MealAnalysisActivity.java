@@ -360,6 +360,7 @@ public class MealAnalysisActivity extends AppCompatActivity {
     private MaterialButton primaryButton(String text) {
         MaterialButton button = new MaterialButton(this);
         button.setText(text);
+        setButtonIcon(button, text);
         button.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
         return button;
@@ -367,10 +368,26 @@ public class MealAnalysisActivity extends AppCompatActivity {
     private MaterialButton secondaryButton(String text) {
         MaterialButton button = new MaterialButton(this);
         button.setText(text);
+        setButtonIcon(button, text);
         button.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
-        button.setBackgroundTintList(ContextCompat.getColorStateList(this, android.R.color.darker_gray));
+        button.setBackgroundTintList(ContextCompat.getColorStateList(this, R.color.nutri_secondary_button));
+        button.setTextColor(ContextCompat.getColor(this, R.color.nutri_primary_dark));
         return button;
+    }
+    private void setButtonIcon(MaterialButton button, String text) {
+        int icon = 0;
+        if ("Camera".equals(text)) icon = R.drawable.ic_camera;
+        else if ("Gallery".equals(text)) icon = R.drawable.ic_photo;
+        else if (text.startsWith("Analyze")) icon = R.drawable.ic_auto_awesome;
+        else if (text.contains("Add food")) icon = R.drawable.ic_add;
+        else if (text.startsWith("Save")) icon = R.drawable.ic_save;
+        else if (text.contains("Delete") || text.contains("Remove")) icon = R.drawable.ic_delete;
+        if (icon != 0) {
+            button.setIconResource(icon);
+            button.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+            button.setIconPadding(dp(8));
+        }
     }
     private int dp(int value) {
         return (int) (value * getResources().getDisplayMetrics().density);

@@ -4,6 +4,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteConstraintException;
 
 import com.goutham.nutrisnap.models.Models;
 import com.goutham.nutrisnap.utils.NutritionCalculator;
@@ -35,28 +36,39 @@ public class AppRepository {
 
     public long registerUser(String username, String email, String password) {
         SQLiteDatabase db = dbHelper.getWritableDatabase();
-        if (username.trim().isEmpty() || password.length() < 6) return -1;
+        if (username == null || username.trim().isEmpty() || password == null || password.length() < 6)
+            return -1;
+        String normalizedEmail = email == null ? "" : email.trim();
+        try (Cursor cursor = db.rawQuery(
+                "SELECT id FROM users WHERE username=? COLLATE NOCASE " +
+                        "OR (? <> '' AND email=? COLLATE NOCASE) LIMIT 1",
+                new String[]{username.trim(), normalizedEmail, normalizedEmail})) {
+            if (cursor.moveToFirst()) return -2;
+        }
         ContentValues values = new ContentValues();
         values.put("username", username.trim());
-        if (!email.trim().isEmpty()) values.put("email", email.trim());
+        if (!normalizedEmail.isEmpty()) values.put("email", normalizedEmail);
         values.put("password_hash", hashPassword(password));
         values.put("created_at", nowIso());
         try {
             return db.insertOrThrow("users", null, values);
-        } catch (Exception e) {
+        } catch (SQLiteConstraintException e) {
             return -2;
         }
     }
 
     public long loginUser(String username, String password) {
+        if (username == null || username.trim().isEmpty()) return -1;
+        if (password == null || password.isEmpty()) return -2;
         SQLiteDatabase db = dbHelper.getReadableDatabase();
-        Cursor c = db.rawQuery("SELECT id, password_hash FROM users WHERE username=?",
-                new String[]{username.trim()});
-        if (!c.moveToFirst()) { c.close(); return -1; }
-        long id = c.getLong(0);
-        boolean valid = c.getString(1).equals(hashPassword(password));
-        c.close();
-        return valid ? id : -2;
+        try (Cursor c = db.rawQuery(
+                "SELECT id, password_hash FROM users " +
+                        "WHERE username=? COLLATE NOCASE OR email=? COLLATE NOCASE LIMIT 1",
+                new String[]{username.trim(), username.trim()})) {
+            if (!c.moveToFirst()) return -1;
+            long id = c.getLong(0);
+            return c.getString(1).equals(hashPassword(password)) ? id : -2;
+        }
     }
 
     public Models.UserProfile getProfile(long userId) {

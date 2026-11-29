@@ -3,13 +3,16 @@ package com.goutham.nutrisnap;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
+import android.util.Patterns;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -18,6 +21,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButton;
@@ -49,6 +53,7 @@ public class MainActivity extends AppCompatActivity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.setBackgroundColor(ContextCompat.getColor(this, R.color.nutri_background));
         setContentView(root);
 
         long userId = preferences.getLong(USER_ID, -1);
@@ -75,54 +80,142 @@ public class MainActivity extends AppCompatActivity {
         bottomNav = null;
         root.removeAllViews();
         ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
         LinearLayout page = pageContainer();
         page.setGravity(Gravity.CENTER);
-        page.setPadding(dp(24), dp(48), dp(24), dp(24));
+        page.setPadding(dp(24), dp(36), dp(24), dp(28));
 
-        TextView title = heading("Welcome to NutriSnap");
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_nutrition);
+        logo.setColorFilter(ContextCompat.getColor(this, R.color.nutri_primary));
+        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(dp(64), dp(64));
+        logoParams.gravity = Gravity.CENTER_HORIZONTAL;
+        logoParams.bottomMargin = dp(8);
+        logo.setLayoutParams(logoParams);
+        page.addView(logo);
+
+        TextView title = heading("NutriSnap");
         title.setTextSize(30);
         title.setGravity(Gravity.CENTER);
-        TextView subtitle = label("Log meals, understand nutrition, and track your goals.");
-        subtitle.setGravity(Gravity.CENTER);
-        EditText username = field("Username");
-        EditText email = field("Email (sign up only)");
-        EditText password = field("Password");
-        password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        MaterialButton login = primaryButton("Log in");
-        MaterialButton signup = secondaryButton("Create demo account");
-        TextView privacy = label("Demo-only local account. Data stays on this device.");
-        privacy.setGravity(Gravity.CENTER);
-        privacy.setPadding(0, dp(16), 0, 0);
-
-        login.setOnClickListener(v -> {
-            if (username.getText().toString().trim().isEmpty()) {
-                username.setError("Username is required");
-                return;
-            }
-            long id = repository.loginUser(username.getText().toString(), password.getText().toString());
-            if (id > 0) enterApp(id);
-            else Toast.makeText(this, id == -1 ? "Account not found" : "Incorrect password",
-                    Toast.LENGTH_SHORT).show();
-        });
-        signup.setOnClickListener(v -> {
-            if (password.getText().toString().length() < 6) {
-                password.setError("Use at least 6 characters");
-                return;
-            }
-            long id = repository.registerUser(username.getText().toString(),
-                    email.getText().toString(), password.getText().toString());
-            if (id > 0) enterApp(id);
-            else Toast.makeText(this, id == -2 ? "Username or email already exists" :
-                    "Enter a username and valid password", Toast.LENGTH_SHORT).show();
-        });
-
         page.addView(title);
+        TextView subtitle = label("Small steps. Better nourishment.");
+        subtitle.setGravity(Gravity.CENTER);
+        subtitle.setTextColor(ContextCompat.getColor(this, R.color.nutri_secondary_text));
+        subtitle.setPadding(0, 0, 0, dp(20));
         page.addView(subtitle);
-        page.addView(username);
-        page.addView(email);
-        page.addView(password);
-        page.addView(login);
-        page.addView(signup);
+
+        MaterialCardView authCard = card();
+        authCard.setCardElevation(dp(4));
+        authCard.setStrokeWidth(dp(1));
+        authCard.setStrokeColor(ContextCompat.getColor(this, R.color.nutri_outline));
+        LinearLayout form = vertical();
+        form.setPadding(dp(20), dp(18), dp(20), dp(18));
+        TextView formTitle = heading("Welcome back");
+        formTitle.setTextSize(23);
+        form.addView(formTitle);
+        TextView formSubtitle = label("Log in to continue to your nutrition dashboard.");
+        formSubtitle.setTextColor(ContextCompat.getColor(this, R.color.nutri_secondary_text));
+        form.addView(formSubtitle);
+
+        EditText username = field("Username or email");
+        username.setSingleLine(true);
+        username.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PERSON_NAME);
+        EditText email = field("Email address (optional)");
+        email.setSingleLine(true);
+        email.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        email.setVisibility(View.GONE);
+        EditText password = field("Password");
+        password.setSingleLine(true);
+        password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            username.setAutofillHints(View.AUTOFILL_HINT_USERNAME);
+            email.setAutofillHints(View.AUTOFILL_HINT_EMAIL_ADDRESS);
+            password.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
+        }
+        EditText confirmPassword = field("Confirm password");
+        confirmPassword.setSingleLine(true);
+        confirmPassword.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        confirmPassword.setVisibility(View.GONE);
+        form.addView(username);
+        form.addView(email);
+        form.addView(password);
+        form.addView(confirmPassword);
+
+        MaterialButton submit = primaryButton("Log in");
+        TextView switchMode = label("New here? Create an account");
+        switchMode.setGravity(Gravity.CENTER);
+        switchMode.setTextColor(ContextCompat.getColor(this, R.color.nutri_primary));
+        switchMode.setOnClickListener(v -> {
+            boolean registering = confirmPassword.getVisibility() != View.VISIBLE;
+            email.setVisibility(registering ? View.VISIBLE : View.GONE);
+            confirmPassword.setVisibility(registering ? View.VISIBLE : View.GONE);
+            formTitle.setText(registering ? "Create your account" : "Welcome back");
+            formSubtitle.setText(registering
+                    ? "Start tracking your meals and nutrition."
+                    : "Log in to continue to your nutrition dashboard.");
+            submit.setText(registering ? "Create account" : "Log in");
+            setButtonIcon(submit, submit.getText().toString());
+            switchMode.setText(registering
+                    ? "Already have an account? Log in"
+                    : "New here? Create an account");
+            username.setError(null);
+            email.setError(null);
+            password.setError(null);
+            confirmPassword.setError(null);
+        });
+        submit.setOnClickListener(v -> {
+            String usernameValue = username.getText().toString().trim();
+            String passwordValue = password.getText().toString();
+            boolean registering = confirmPassword.getVisibility() == View.VISIBLE;
+            if (usernameValue.isEmpty()) {
+                username.setError("Enter your username");
+                username.requestFocus();
+                return;
+            }
+            if (passwordValue.isEmpty()) {
+                password.setError("Enter your password");
+                password.requestFocus();
+                return;
+            }
+            if (registering) {
+                String emailValue = email.getText().toString().trim();
+                if (!emailValue.isEmpty() && !Patterns.EMAIL_ADDRESS.matcher(emailValue).matches()) {
+                    email.setError("Enter a valid email address");
+                    email.requestFocus();
+                    return;
+                }
+                if (passwordValue.length() < 6) {
+                    password.setError("Use at least 6 characters");
+                    password.requestFocus();
+                    return;
+                }
+                if (!passwordValue.equals(confirmPassword.getText().toString())) {
+                    confirmPassword.setError("Passwords do not match");
+                    confirmPassword.requestFocus();
+                    return;
+                }
+                long id = repository.registerUser(usernameValue, emailValue, passwordValue);
+                if (id > 0) enterApp(id);
+                else if (id == -2) Toast.makeText(this, "Username or email is already in use",
+                        Toast.LENGTH_SHORT).show();
+                else Toast.makeText(this, "Enter a username and password", Toast.LENGTH_SHORT).show();
+            } else {
+                long id = repository.loginUser(usernameValue, passwordValue);
+                if (id > 0) enterApp(id);
+                else if (id == -1) username.setError("No account found for this username");
+                else password.setError("That password is incorrect");
+            }
+        });
+        form.addView(submit);
+        form.addView(switchMode);
+        authCard.addView(form);
+        page.addView(authCard);
+
+        TextView privacy = label("Demo account · Your data stays on this device");
+        privacy.setGravity(Gravity.CENTER);
+        privacy.setTextSize(13);
+        privacy.setTextColor(ContextCompat.getColor(this, R.color.nutri_secondary_text));
+        privacy.setPadding(0, dp(16), 0, 0);
         page.addView(privacy);
         scroll.addView(page);
         root.addView(scroll);
@@ -452,6 +545,9 @@ public class MainActivity extends AppCompatActivity {
         card.setLayoutParams(params);
         card.setRadius(dp(16));
         card.setCardElevation(dp(2));
+        card.setCardBackgroundColor(ContextCompat.getColor(this, R.color.nutri_surface));
+        card.setStrokeWidth(dp(1));
+        card.setStrokeColor(ContextCompat.getColor(this, R.color.nutri_outline));
         return card;
     }
     private TextView heading(String text) {
@@ -490,15 +586,34 @@ public class MainActivity extends AppCompatActivity {
     private MaterialButton primaryButton(String text) {
         MaterialButton button = new MaterialButton(this);
         button.setText(text);
+        setButtonIcon(button, text);
         button.setLayoutParams(buttonParams());
         return button;
     }
     private MaterialButton secondaryButton(String text) {
         MaterialButton button = new MaterialButton(this);
         button.setText(text);
+        setButtonIcon(button, text);
         button.setLayoutParams(buttonParams());
-        button.setBackgroundTintList(getColorStateList(android.R.color.darker_gray));
+        button.setBackgroundTintList(ContextCompat.getColorStateList(this, R.color.nutri_secondary_button));
+        button.setTextColor(ContextCompat.getColor(this, R.color.nutri_primary_dark));
         return button;
+    }
+    private void setButtonIcon(MaterialButton button, String text) {
+        int icon = 0;
+        if ("Log in".equals(text)) icon = R.drawable.ic_login;
+        else if ("Create account".equals(text) || "Create demo account".equals(text))
+            icon = R.drawable.ic_person_add;
+        else if ("Add meal".equals(text) || "+ Add meal".equals(text))
+            icon = R.drawable.ic_add;
+        else if ("Save and continue".equals(text) || "Save profile".equals(text))
+            icon = R.drawable.ic_save;
+        else if ("Log out".equals(text)) icon = R.drawable.ic_logout;
+        if (icon != 0) {
+            button.setIconResource(icon);
+            button.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+            button.setIconPadding(dp(8));
+        }
     }
     private LinearLayout.LayoutParams buttonParams() {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(

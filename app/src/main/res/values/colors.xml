@@ -2,4 +2,14 @@
 <resources>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
+    <color name="nutri_primary">#287A63</color>
+    <color name="nutri_primary_dark">#14513F</color>
+    <color name="nutri_on_primary">#FFFFFFFF</color>
+    <color name="nutri_secondary">#6B8F7F</color>
+    <color name="nutri_secondary_button">#E5F1EB</color>
+    <color name="nutri_background">#F4F8F5</color>
+    <color name="nutri_surface">#FFFFFFFF</color>
+    <color name="nutri_on_surface">#20312A</color>
+    <color name="nutri_secondary_text">#61736A</color>
+    <color name="nutri_outline">#D8E5DC</color>
 </resources>
