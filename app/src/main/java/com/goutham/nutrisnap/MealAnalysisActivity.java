@@ -1,0 +1,378 @@
+package com.goutham.nutrisnap;
+
+import android.Manifest;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.goutham.nutrisnap.ai.GeminiMealAnalyzer;
+import com.goutham.nutrisnap.database.AppRepository;
+import com.goutham.nutrisnap.models.Models;
+import com.goutham.nutrisnap.utils.ImageStorageHelper;
+
+import java.io.File;
+import java.util.Locale;
+
+public class MealAnalysisActivity extends AppCompatActivity {
+    private AppRepository repository;
+    private long userId;
+    private long mealId;
+    private Models.Meal meal;
+    private String imagePath;
+    private Uri cameraUri;
+    private LinearLayout page, itemContainer;
+    private TextView totals;
+    private EditText mealName;
+    private MaterialButton analyzeButton;
+    private GeminiMealAnalyzer analyzer = new GeminiMealAnalyzer();
+
+    private final ActivityResultLauncher<String> galleryLauncher =
+            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+                if (uri != null) copySelectedImage(uri);
+            });
+    private final ActivityResultLauncher<Uri> cameraLauncher =
+            registerForActivityResult(new ActivityResultContracts.TakePicture(), success -> {
+                if (success && cameraUri != null) copySelectedImage(cameraUri);
+                else Toast.makeText(this, "No photo captured", Toast.LENGTH_SHORT).show();
+            });
+    private final ActivityResultLauncher<String> cameraPermission =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                if (granted) launchCamera();
+                else Toast.makeText(this, "Camera permission is required", Toast.LENGTH_SHORT).show();
+            });
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        repository = new AppRepository(this);
+        userId = getIntent().getLongExtra("user_id", -1);
+        mealId = getIntent().getLongExtra("meal_id", -1);
+        meal = mealId > 0 ? repository.getMeal(mealId, userId) : new Models.Meal();
+        if (meal == null) {
+            Toast.makeText(this, "Meal not found", Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+        if (meal.consumedAt == null) meal.consumedAt = AppRepository.nowIso();
+        if (meal.userId == 0) meal.userId = userId;
+        imagePath = meal.imagePath;
+
+        ScrollView scroll = new ScrollView(this);
+        page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(16);
+        page.setPadding(pad, dp(20), pad, dp(24));
+        page.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView title = heading(mealId > 0 ? "Meal details" : "Analyze a meal");
+        title.setTextSize(24);
+        page.addView(title);
+        TextView privacy = label("AI estimates are approximate. The selected image is sent to Gemini for analysis.");
+        privacy.setTextSize(13);
+        page.addView(privacy);
+
+        if (imagePath != null) {
+            try {
+                ImageView preview = new ImageView(this);
+                preview.setAdjustViewBounds(true);
+                preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                preview.setImageURI(Uri.fromFile(new File(imagePath)));
+                preview.setLayoutParams(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+                page.addView(preview);
+            } catch (Exception ignored) {
+            }
+        }
+
+        mealName = field("Meal name");
+        mealName.setText(meal.name == null ? "" : meal.name);
+        page.addView(mealName);
+
+        if (mealId < 0) {
+            LinearLayout imageButtons = new LinearLayout(this);
+            imageButtons.setOrientation(LinearLayout.HORIZONTAL);
+            MaterialButton camera = primaryButton("Camera");
+            MaterialButton gallery = secondaryButton("Gallery");
+            camera.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1));
+            gallery.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1));
+            camera.setOnClickListener(v -> cameraPermission.launch(Manifest.permission.CAMERA));
+            gallery.setOnClickListener(v -> galleryLauncher.launch("image/*"));
+            imageButtons.addView(camera);
+            imageButtons.addView(gallery);
+            page.addView(imageButtons);
+
+            analyzeButton = primaryButton("Analyze with Gemini");
+            analyzeButton.setEnabled(false);
+            analyzeButton.setOnClickListener(v -> analyzeImage());
+            page.addView(analyzeButton);
+        }
+
+        page.addView(label("Food items"));
+        itemContainer = new LinearLayout(this);
+        itemContainer.setOrientation(LinearLayout.VERTICAL);
+        page.addView(itemContainer);
+        for (Models.FoodItem item : meal.items) addItemCard(item);
+        totals = label("Approximate totals: 0 kcal · P 0 g · C 0 g · F 0 g");
+        page.addView(totals);
+        MaterialButton addItem = secondaryButton("+ Add food item");
+        addItem.setOnClickListener(v -> {
+            Models.FoodItem item = new Models.FoodItem();
+            item.name = "Food item";
+            meal.items.add(item);
+            addItemCard(item);
+            updateTotals();
+        });
+        page.addView(addItem);
+
+        MaterialButton save = primaryButton("Save meal");
+        save.setOnClickListener(v -> saveMeal());
+        page.addView(save);
+        if (mealId > 0) {
+            MaterialButton delete = secondaryButton("Delete meal");
+            delete.setOnClickListener(v -> confirmDelete());
+            page.addView(delete);
+        }
+
+        scroll.addView(page);
+        setContentView(scroll);
+        updateTotals();
+    }
+
+    private void launchCamera() {
+        try {
+            File file = ImageStorageHelper.createEmptyImageFile(this);
+            cameraUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
+            cameraLauncher.launch(cameraUri);
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not create image file", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void copySelectedImage(Uri uri) {
+        try {
+            imagePath = ImageStorageHelper.copyAndCompress(this, uri);
+            meal.imagePath = imagePath;
+            if (analyzeButton != null) analyzeButton.setEnabled(true);
+            Toast.makeText(this, "Image ready", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Unsupported or unreadable image", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void analyzeImage() {
+        if (imagePath == null) {
+            Toast.makeText(this, "Select or capture an image first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        analyzeButton.setEnabled(false);
+        analyzeButton.setText("Analyzing...");
+        new Thread(() -> {
+            try {
+                byte[] bytes = ImageStorageHelper.readCompressedBytes(imagePath);
+                analyzer.analyze(bytes, new GeminiMealAnalyzer.Callback() {
+                    @Override public void onSuccess(Models.Meal analyzed) {
+                        analyzed.userId = userId;
+                        analyzed.imagePath = imagePath;
+                        analyzed.consumedAt = AppRepository.nowIso();
+                        meal = analyzed;
+                        mealName.setText(meal.name);
+                        itemContainer.removeAllViews();
+                        for (Models.FoodItem item : meal.items) addItemCard(item);
+                        updateTotals();
+                        analyzeButton.setText("Analyze again");
+                        analyzeButton.setEnabled(true);
+                    }
+                    @Override public void onError(String message) {
+                        Toast.makeText(MealAnalysisActivity.this, message, Toast.LENGTH_LONG).show();
+                        analyzeButton.setText("Retry Gemini analysis");
+                        analyzeButton.setEnabled(true);
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    analyzeButton.setText("Retry Gemini analysis");
+                    analyzeButton.setEnabled(true);
+                    Toast.makeText(this, "Could not read image", Toast.LENGTH_SHORT).show();
+                });
+            }
+        }).start();
+    }
+
+    private void addItemCard(Models.FoodItem item) {
+        MaterialCardView card = new MaterialCardView(this);
+        LinearLayout inner = new LinearLayout(this);
+        inner.setOrientation(LinearLayout.VERTICAL);
+        inner.setPadding(dp(12), dp(12), dp(12), dp(12));
+        EditText name = field("Food name");
+        name.setText(item.name);
+        EditText quantity = numberField("Quantity (g)");
+        EditText calories = numberField("Calories (kcal)");
+        EditText protein = numberField("Protein (g)");
+        EditText carbs = numberField("Carbohydrates (g)");
+        EditText fat = numberField("Fat (g)");
+        quantity.setText(String.format(Locale.US, "%.1f", item.quantityG));
+        calories.setText(String.format(Locale.US, "%.1f", item.calories));
+        protein.setText(String.format(Locale.US, "%.1f", item.protein));
+        carbs.setText(String.format(Locale.US, "%.1f", item.carbs));
+        fat.setText(String.format(Locale.US, "%.1f", item.fat));
+        inner.addView(name); inner.addView(quantity); inner.addView(calories);
+        inner.addView(protein); inner.addView(carbs); inner.addView(fat);
+        MaterialButton remove = secondaryButton("Remove item");
+        remove.setOnClickListener(v -> {
+            meal.items.remove(item);
+            itemContainer.removeView(card);
+            updateTotals();
+        });
+        inner.addView(remove);
+        card.addView(inner);
+        card.setRadius(dp(14));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.setMargins(0, dp(6), 0, dp(6));
+        card.setLayoutParams(params);
+        itemContainer.addView(card);
+
+        for (EditText field : new EditText[]{name, quantity, calories, protein, carbs, fat}) {
+            field.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
+                    item.name = name.getText().toString().trim();
+                    item.quantityG = parse(quantity);
+                    item.calories = parse(calories);
+                    item.protein = parse(protein);
+                    item.carbs = parse(carbs);
+                    item.fat = parse(fat);
+                    updateTotals();
+                }
+                @Override public void afterTextChanged(android.text.Editable s) {}
+            });
+        }
+    }
+
+    private void updateTotals() {
+        if (totals == null) return;
+        double calories = 0, protein = 0, carbs = 0, fat = 0;
+        for (Models.FoodItem item : meal.items) {
+            calories += item.calories;
+            protein += item.protein;
+            carbs += item.carbs;
+            fat += item.fat;
+        }
+        totals.setText(String.format(Locale.US,
+                "Approximate totals: %.0f kcal · P %.0fg · C %.0fg · F %.0fg",
+                calories, protein, carbs, fat));
+    }
+
+    private void saveMeal() {
+        String name = mealName.getText().toString().trim();
+        if (name.isEmpty()) {
+            mealName.setError("Meal name is required");
+            return;
+        }
+        if (meal.items.isEmpty()) {
+            Toast.makeText(this, "Add at least one food item", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (mealId > 0) {
+            Toast.makeText(this, "Saved meal details are read-only in this POC",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        meal.name = name;
+        meal.userId = userId;
+        meal.consumedAt = meal.consumedAt == null ? AppRepository.nowIso() : meal.consumedAt;
+        meal.imagePath = imagePath;
+        long saved = repository.saveMeal(meal);
+        if (saved > 0) {
+            Toast.makeText(this, "Meal saved", Toast.LENGTH_SHORT).show();
+            finish();
+        } else Toast.makeText(this, "Could not save meal", Toast.LENGTH_SHORT).show();
+    }
+
+    private void confirmDelete() {
+        new AlertDialog.Builder(this)
+                .setTitle("Delete meal?")
+                .setMessage("This removes the meal and its food items.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete", (dialog, which) -> {
+                    if (repository.deleteMeal(mealId, userId)) {
+                        if (meal.imagePath != null) {
+                            File image = new File(meal.imagePath);
+                            if (image.exists()) image.delete();
+                        }
+                        Toast.makeText(this, "Meal deleted", Toast.LENGTH_SHORT).show();
+                        finish();
+                    } else Toast.makeText(this, "Could not delete meal", Toast.LENGTH_SHORT).show();
+                }).show();
+    }
+
+    private double parse(EditText field) {
+        try { return Double.parseDouble(field.getText().toString()); }
+        catch (Exception e) { return 0; }
+    }
+
+    private TextView heading(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(21);
+        view.setPadding(0, dp(8), 0, dp(8));
+        view.setTypeface(view.getTypeface(), android.graphics.Typeface.BOLD);
+        return view;
+    }
+    private TextView label(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(15);
+        view.setPadding(0, dp(5), 0, dp(5));
+        return view;
+    }
+    private EditText field(String hint) {
+        EditText view = new EditText(this);
+        view.setHint(hint);
+        view.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return view;
+    }
+    private EditText numberField(String hint) {
+        EditText view = field(hint);
+        view.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        return view;
+    }
+    private MaterialButton primaryButton(String text) {
+        MaterialButton button = new MaterialButton(this);
+        button.setText(text);
+        button.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+        return button;
+    }
+    private MaterialButton secondaryButton(String text) {
+        MaterialButton button = new MaterialButton(this);
+        button.setText(text);
+        button.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+        button.setBackgroundTintList(ContextCompat.getColorStateList(this, android.R.color.darker_gray));
+        return button;
+    }
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density);
+    }
+}
