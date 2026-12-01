@@ -28,6 +28,9 @@ android {
             localProperties.inputStream().use { properties.load(it) }
         }
         buildConfigField("String", "GEMINI_API_KEY", "\"${properties.getProperty("GEMINI_API_KEY", "")}\"")
+        val geminiModel = properties.getProperty("GEMINI_MODEL", "gemini-flash-latest").trim()
+            .ifEmpty { "gemini-flash-latest" }
+        buildConfigField("String", "GEMINI_MODEL", "\"$geminiModel\"")
     }
 
     buildTypes {
