@@ -54,9 +54,9 @@ public class GeminiMealAnalyzer {
         JsonObject root = new JsonObject();
         root.add("contents", contents);
 
-        String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key="
-                + BuildConfig.GEMINI_API_KEY;
+        String url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent";
         Request request = new Request.Builder().url(url)
+                .header("X-goog-api-key", BuildConfig.GEMINI_API_KEY)
                 .post(RequestBody.create(root.toString(), MediaType.parse("application/json")))
                 .build();
 

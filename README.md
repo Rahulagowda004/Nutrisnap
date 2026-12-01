@@ -6,7 +6,7 @@ NutriSnap is a local Android nutrition POC built in Java with SQLite and app-pri
 
 1. Open this folder in Android Studio.
 2. Let Gradle sync and install the Android 37 SDK if prompted.
-3. Add a Gemini API key to the uncommitted `local.properties` file:
+3. Revoke any API key shared in chat or committed to source control, then create a replacement. Add the replacement to the uncommitted `local.properties` file:
 
    ```properties
    GEMINI_API_KEY=your_api_key

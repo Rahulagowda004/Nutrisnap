@@ -39,6 +39,7 @@ public class MealAnalysisActivity extends AppCompatActivity {
     private String imagePath;
     private Uri cameraUri;
     private LinearLayout page, itemContainer;
+    private ImageView imagePreview;
     private TextView totals;
     private EditText mealName;
     private MaterialButton analyzeButton;
@@ -90,18 +91,15 @@ public class MealAnalysisActivity extends AppCompatActivity {
         privacy.setTextSize(13);
         page.addView(privacy);
 
-        if (imagePath != null) {
-            try {
-                ImageView preview = new ImageView(this);
-                preview.setAdjustViewBounds(true);
-                preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                preview.setImageURI(Uri.fromFile(new File(imagePath)));
-                preview.setLayoutParams(new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
-                page.addView(preview);
-            } catch (Exception ignored) {
-            }
-        }
+        imagePreview = new ImageView(this);
+        imagePreview.setAdjustViewBounds(true);
+        imagePreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        imagePreview.setContentDescription("Selected meal photo preview");
+        imagePreview.setBackgroundColor(0xFFEFEFEF);
+        imagePreview.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(220)));
+        page.addView(imagePreview);
+        updateImagePreview();
 
         mealName = field("Meal name");
         mealName.setText(meal.name == null ? "" : meal.name);
@@ -171,11 +169,23 @@ public class MealAnalysisActivity extends AppCompatActivity {
         try {
             imagePath = ImageStorageHelper.copyAndCompress(this, uri);
             meal.imagePath = imagePath;
+            updateImagePreview();
             if (analyzeButton != null) analyzeButton.setEnabled(true);
             Toast.makeText(this, "Image ready", Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
             Toast.makeText(this, "Unsupported or unreadable image", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void updateImagePreview() {
+        if (imagePreview == null) return;
+        if (imagePath == null || !new File(imagePath).isFile()) {
+            imagePreview.setImageDrawable(null);
+            imagePreview.setVisibility(View.GONE);
+            return;
+        }
+        imagePreview.setImageURI(Uri.fromFile(new File(imagePath)));
+        imagePreview.setVisibility(View.VISIBLE);
     }
 
     private void analyzeImage() {
