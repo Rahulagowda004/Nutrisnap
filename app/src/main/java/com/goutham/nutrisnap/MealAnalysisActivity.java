@@ -11,6 +11,7 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -20,6 +21,7 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
+import android.widget.ArrayAdapter;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -41,7 +43,7 @@ public class MealAnalysisActivity extends AppCompatActivity {
     private LinearLayout page, itemContainer;
     private ImageView imagePreview;
     private TextView totals;
-    private EditText mealName;
+    private Spinner mealCategory;
     private MaterialButton analyzeButton;
     private GeminiMealAnalyzer analyzer = new GeminiMealAnalyzer();
 
@@ -101,9 +103,13 @@ public class MealAnalysisActivity extends AppCompatActivity {
         page.addView(imagePreview);
         updateImagePreview();
 
-        mealName = field("Meal name");
-        mealName.setText(meal.name == null ? "" : meal.name);
-        page.addView(mealName);
+        page.addView(label("Meal category"));
+        mealCategory = new Spinner(this);
+        String[] categories = {"Breakfast", "Lunch", "Dinner", "Snacks", "Other"};
+        mealCategory.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, categories));
+        mealCategory.setSelection(categoryIndex(meal.name, meal.consumedAt));
+        page.addView(mealCategory);
 
         if (mealId < 0) {
             LinearLayout imageButtons = new LinearLayout(this);
@@ -129,7 +135,7 @@ public class MealAnalysisActivity extends AppCompatActivity {
         itemContainer.setOrientation(LinearLayout.VERTICAL);
         page.addView(itemContainer);
         for (Models.FoodItem item : meal.items) addItemCard(item);
-        totals = label("Approximate totals: 0 kcal · P 0 g · C 0 g · F 0 g");
+        totals = label("Approximate totals: Calories 0 kcal · Protein 0 g · Carbohydrates 0 g · Fat 0 g");
         page.addView(totals);
         MaterialButton addItem = secondaryButton("+ Add food item");
         addItem.setOnClickListener(v -> {
@@ -204,7 +210,7 @@ public class MealAnalysisActivity extends AppCompatActivity {
                         analyzed.imagePath = imagePath;
                         analyzed.consumedAt = AppRepository.nowIso();
                         meal = analyzed;
-                        mealName.setText(meal.name);
+                        mealCategory.setSelection(categoryIndex(meal.name, meal.consumedAt));
                         itemContainer.removeAllViews();
                         for (Models.FoodItem item : meal.items) addItemCard(item);
                         updateTotals();
@@ -244,8 +250,12 @@ public class MealAnalysisActivity extends AppCompatActivity {
         protein.setText(String.format(Locale.US, "%.1f", item.protein));
         carbs.setText(String.format(Locale.US, "%.1f", item.carbs));
         fat.setText(String.format(Locale.US, "%.1f", item.fat));
-        inner.addView(name); inner.addView(quantity); inner.addView(calories);
-        inner.addView(protein); inner.addView(carbs); inner.addView(fat);
+        inner.addView(name);
+        addLabeledValue(inner, "Quantity (g)", quantity);
+        addLabeledValue(inner, "Calories (kcal)", calories);
+        addLabeledValue(inner, "Protein (g)", protein);
+        addLabeledValue(inner, "Carbohydrates (g)", carbs);
+        addLabeledValue(inner, "Fat (g)", fat);
         MaterialButton remove = secondaryButton("Remove item");
         remove.setOnClickListener(v -> {
             meal.items.remove(item);
@@ -288,16 +298,11 @@ public class MealAnalysisActivity extends AppCompatActivity {
             fat += item.fat;
         }
         totals.setText(String.format(Locale.US,
-                "Approximate totals: %.0f kcal · P %.0fg · C %.0fg · F %.0fg",
+                "Approximate totals: Calories %.0f kcal · Protein %.0f g · Carbohydrates %.0f g · Fat %.0f g",
                 calories, protein, carbs, fat));
     }
 
     private void saveMeal() {
-        String name = mealName.getText().toString().trim();
-        if (name.isEmpty()) {
-            mealName.setError("Meal name is required");
-            return;
-        }
         if (meal.items.isEmpty()) {
             Toast.makeText(this, "Add at least one food item", Toast.LENGTH_SHORT).show();
             return;
@@ -307,7 +312,7 @@ public class MealAnalysisActivity extends AppCompatActivity {
                     Toast.LENGTH_SHORT).show();
             return;
         }
-        meal.name = name;
+        meal.name = mealCategory.getSelectedItem().toString();
         meal.userId = userId;
         meal.consumedAt = meal.consumedAt == null ? AppRepository.nowIso() : meal.consumedAt;
         meal.imagePath = imagePath;
@@ -338,6 +343,49 @@ public class MealAnalysisActivity extends AppCompatActivity {
     private double parse(EditText field) {
         try { return Double.parseDouble(field.getText().toString()); }
         catch (Exception e) { return 0; }
+    }
+
+    private int categoryIndex(String category, String consumedAt) {
+        if (category != null) {
+            switch (category.trim().toLowerCase(Locale.ROOT)) {
+                case "breakfast": return 0;
+                case "lunch": return 1;
+                case "dinner": return 2;
+                case "snack":
+                case "snacks": return 3;
+                case "other": return 4;
+            }
+        }
+        if (consumedAt != null && consumedAt.length() >= 13) {
+            try {
+                int hour = Integer.parseInt(consumedAt.substring(11, 13));
+                if (hour < 11) return 0;
+                if (hour < 15) return 1;
+                if (hour < 17) return 3;
+                return 2;
+            } catch (NumberFormatException ignored) {
+                return 4;
+            }
+        }
+        return 4;
+    }
+
+    private void addLabeledValue(LinearLayout container, String labelText, EditText value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView fieldLabel = label(labelText);
+        fieldLabel.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        value.setHint("0");
+        value.setSingleLine(true);
+        value.setGravity(android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL);
+        value.setPadding(dp(8), dp(4), dp(8), dp(4));
+        value.setLayoutParams(new LinearLayout.LayoutParams(dp(112),
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(fieldLabel);
+        row.addView(value);
+        container.addView(row);
     }
 
     private TextView heading(String text) {

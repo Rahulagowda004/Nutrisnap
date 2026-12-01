@@ -33,10 +33,16 @@ public class GeminiMealAnalyzer {
             callback.onError("Gemini API key is not configured. Add GEMINI_API_KEY to local.properties.");
             return;
         }
-        String prompt = "Analyze this meal image. Identify visible foods only and estimate portions. " +
-                "Do not claim certainty or invent hidden ingredients. Return ONLY valid JSON with keys " +
-                "meal_name and items, where each item has name, estimated_quantity_g, calories, protein, " +
-                "carbs, fat. Values must be numbers. If uncertain, give a clearly approximate best estimate.";
+        String prompt = "Analyze this meal image. Estimate nutrition for each complete dish or distinct " +
+                "food serving visible in the image. IMPORTANT: Do not split a dish into its ingredients " +
+                "(for example, report a burger as one item named 'Burger', not bun, patty, cheese, and " +
+                "toppings separately; report a salad as one item named 'Salad'). Use concise common dish " +
+                "names such as Burger, Salad, Hot dog, or Sandwich. The meal_name must be a meal occasion " +
+                "category, chosen only from Breakfast, Lunch, Dinner, Snacks, or Other; never put a food " +
+                "or dish name in meal_name. Identify only visible dishes, do not invent hidden ingredients, " +
+                "and estimate portion size in grams and calories/macros for each whole dish. Return ONLY " +
+                "valid JSON with keys meal_name and items, where each item has name, estimated_quantity_g, " +
+                "calories, protein, carbs, fat. Values must be numbers. Estimates are approximate.";
         JsonObject image = new JsonObject();
         image.addProperty("mime_type", "image/jpeg");
         image.addProperty("data", android.util.Base64.encodeToString(imageBytes, android.util.Base64.NO_WRAP));
@@ -82,7 +88,8 @@ public class GeminiMealAnalyzer {
                     if (start < 0 || end <= start) throw new Exception("Invalid JSON");
                     JsonObject result = JsonParser.parseString(text.substring(start, end + 1)).getAsJsonObject();
                     Models.Meal meal = new Models.Meal();
-                    meal.name = result.has("meal_name") ? result.get("meal_name").getAsString() : "Analyzed meal";
+                    meal.name = normalizeMealCategory(
+                            result.has("meal_name") ? result.get("meal_name").getAsString() : "Other");
                     JsonArray items = result.getAsJsonArray("items");
                     if (items == null) throw new Exception("No food items");
                     for (int i = 0; i < items.size(); i++) {
@@ -107,6 +114,19 @@ public class GeminiMealAnalyzer {
 
     private static String getText(JsonObject object, String key, String fallback) {
         return object.has(key) && !object.get(key).isJsonNull() ? object.get(key).getAsString() : fallback;
+    }
+
+    private static String normalizeMealCategory(String category) {
+        if (category == null) return "Other";
+        String normalized = category.trim().toLowerCase(java.util.Locale.ROOT);
+        switch (normalized) {
+            case "breakfast": return "Breakfast";
+            case "lunch": return "Lunch";
+            case "dinner": return "Dinner";
+            case "snack":
+            case "snacks": return "Snacks";
+            default: return "Other";
+        }
     }
 
     private static double getNumber(JsonObject object, String key) {
