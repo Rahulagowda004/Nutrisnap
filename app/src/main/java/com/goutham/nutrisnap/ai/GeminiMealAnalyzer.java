@@ -42,7 +42,7 @@ public class GeminiMealAnalyzer {
                 "or dish name in meal_name. Identify only visible dishes, do not invent hidden ingredients, " +
                 "and estimate portion size in grams and calories/macros for each whole dish. Return ONLY " +
                 "valid JSON with keys meal_name and items, where each item has name, estimated_quantity_g, " +
-                "calories, protein, carbs, fat. Values must be numbers. Estimates are approximate.";
+                "calories, protein, carbs, fat. Values must be numbers based on the visible portion.";
         JsonObject image = new JsonObject();
         image.addProperty("mime_type", "image/jpeg");
         image.addProperty("data", android.util.Base64.encodeToString(imageBytes, android.util.Base64.NO_WRAP));

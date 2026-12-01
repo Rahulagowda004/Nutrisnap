@@ -89,10 +89,6 @@ public class MealAnalysisActivity extends AppCompatActivity {
         TextView title = heading(mealId > 0 ? "Meal details" : "Analyze a meal");
         title.setTextSize(24);
         page.addView(title);
-        TextView privacy = label("AI estimates are approximate. The selected image is sent to Gemini for analysis.");
-        privacy.setTextSize(13);
-        page.addView(privacy);
-
         imagePreview = new ImageView(this);
         imagePreview.setAdjustViewBounds(true);
         imagePreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -135,7 +131,7 @@ public class MealAnalysisActivity extends AppCompatActivity {
         itemContainer.setOrientation(LinearLayout.VERTICAL);
         page.addView(itemContainer);
         for (Models.FoodItem item : meal.items) addItemCard(item);
-        totals = label("Approximate totals: Calories 0 kcal · Protein 0 g · Carbohydrates 0 g · Fat 0 g");
+        totals = label("Totals: Calories 0 kcal · Protein 0 g · Carbohydrates 0 g · Fat 0 g");
         page.addView(totals);
         MaterialButton addItem = secondaryButton("+ Add food item");
         addItem.setOnClickListener(v -> {
@@ -339,7 +335,7 @@ public class MealAnalysisActivity extends AppCompatActivity {
             fat += item.fat;
         }
         totals.setText(String.format(Locale.US,
-                "Approximate totals: Calories %.0f kcal · Protein %.0f g · Carbohydrates %.0f g · Fat %.0f g",
+                "Totals: Calories %.0f kcal · Protein %.0f g · Carbohydrates %.0f g · Fat %.0f g",
                 calories, protein, carbs, fat));
     }
 

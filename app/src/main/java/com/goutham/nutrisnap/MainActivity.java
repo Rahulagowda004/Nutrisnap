@@ -34,6 +34,7 @@ import androidx.core.content.ContextCompat;
 import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.goutham.nutrisnap.charts.NutritionTrendChartView;
 import com.goutham.nutrisnap.database.AppRepository;
 import com.goutham.nutrisnap.models.Models;
 import com.goutham.nutrisnap.utils.MealReminder;
@@ -431,30 +432,6 @@ public class MainActivity extends AppCompatActivity {
 
     private View progressView(Models.Progress progress) {
         LinearLayout box = vertical();
-        double max = 1;
-        for (Models.DayTotal day : progress.days) max = Math.max(max, day.calories);
-        for (Models.DayTotal day : progress.days) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView date = label(day.date.substring(5));
-            date.setLayoutParams(new LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT));
-            ProgressBar bar = progress(day.calories, max);
-            bar.setLayoutParams(new LinearLayout.LayoutParams(0, dp(14), 1));
-            TextView kcal = label(String.format(Locale.US, " %.0f", day.calories));
-            kcal.setLayoutParams(new LinearLayout.LayoutParams(dp(62), ViewGroup.LayoutParams.WRAP_CONTENT));
-            row.addView(date); row.addView(bar); row.addView(kcal);
-            box.addView(row);
-        }
-        MaterialCardView averages = card();
-        LinearLayout inner = vertical();
-        inner.setPadding(dp(18), dp(18), dp(18), dp(18));
-        inner.addView(heading("Average daily intake"));
-        inner.addView(label(String.format(Locale.US, "Calories  %.0f kcal", progress.averageCalories)));
-        inner.addView(label(String.format(Locale.US, "Protein  %.0f g · Carbs  %.0f g · Fat  %.0f g",
-                progress.averageProtein, progress.averageCarbs, progress.averageFat)));
-        averages.addView(inner);
-        box.addView(averages);
         boolean noData = true;
         for (Models.DayTotal day : progress.days) {
             if (day.calories > 0) {
@@ -463,7 +440,37 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         if (noData) box.addView(label("No meal data yet. Logged meals will appear here."));
+        box.addView(nutritionChartCard("Calories", progress.averageCalories, "kcal/day",
+                progress, NutritionTrendChartView.Metric.CALORIES, 0xFF287A63));
+        box.addView(nutritionChartCard("Protein", progress.averageProtein, "g/day",
+                progress, NutritionTrendChartView.Metric.PROTEIN, 0xFF3977B8));
+        box.addView(nutritionChartCard("Carbohydrates", progress.averageCarbs, "g/day",
+                progress, NutritionTrendChartView.Metric.CARBS, 0xFFD58A27));
+        box.addView(nutritionChartCard("Fat", progress.averageFat, "g/day",
+                progress, NutritionTrendChartView.Metric.FAT, 0xFF9B62A8));
         return box;
+    }
+
+    private View nutritionChartCard(String title, double average, String unit,
+                                    Models.Progress progress,
+                                    NutritionTrendChartView.Metric metric, int color) {
+        MaterialCardView chartCard = card();
+        LinearLayout content = vertical();
+        content.setPadding(dp(16), dp(12), dp(16), dp(12));
+        TextView titleView = heading(title);
+        titleView.setTextSize(18);
+        titleView.setTextColor(color);
+        content.addView(titleView);
+        content.addView(label(String.format(Locale.getDefault(),
+                "Daily average: %.1f %s", average, unit)));
+        NutritionTrendChartView chart = new NutritionTrendChartView(this);
+        chart.setData(progress.days, metric, color);
+        chart.setContentDescription(title + " by day for the selected period");
+        chart.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(184)));
+        content.addView(chart);
+        chartCard.addView(content);
+        return chartCard;
     }
 
     private void showProfile(long userId) {
