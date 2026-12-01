@@ -1,10 +1,15 @@
 package com.goutham.nutrisnap;
 
+import android.Manifest;
+import android.app.TimePickerDialog;
+import android.content.pm.PackageManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputType;
 import android.util.Patterns;
 import android.view.Gravity;
@@ -20,8 +25,10 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 
 import com.google.android.material.bottomnavigation.BottomNavigationView;
@@ -29,20 +36,27 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.goutham.nutrisnap.database.AppRepository;
 import com.goutham.nutrisnap.models.Models;
+import com.goutham.nutrisnap.utils.MealReminder;
+import com.goutham.nutrisnap.utils.MealReminderScheduler;
 import com.goutham.nutrisnap.utils.NutritionCalculator;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
     private static final String PREFS = "nutrisnap";
     private static final String USER_ID = "user_id";
+    private static final int REQUEST_NOTIFICATION_PERMISSION = 1001;
+    private static final String NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked_";
 
     private AppRepository repository;
     private SharedPreferences preferences;
     private LinearLayout root;
     private BottomNavigationView bottomNav;
+    private TextView reminderStatusView;
     private int selectedTab = R.id.nav_home;
 
     @Override
@@ -279,6 +293,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showMainShell(long userId) {
+        MealReminderScheduler.reschedule(this, userId);
         root.removeAllViews();
         ScrollView content = new ScrollView(this);
         content.setId(View.generateViewId());
@@ -483,6 +498,24 @@ public class MainActivity extends AppCompatActivity {
         carbs.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         fat.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
 
+        page.addView(heading("Daily meal reminders"));
+        page.addView(label("Choose reminder times. These repeat every day."));
+        LinearLayout reminderRows = vertical();
+        page.addView(reminderRows);
+        TextView reminderStatus = label("");
+        reminderStatusView = reminderStatus;
+        reminderStatus.setTextColor(ContextCompat.getColor(this, R.color.nutri_secondary_text));
+        page.addView(reminderStatus);
+        List<MealReminder> reminders = new ArrayList<>(MealReminderScheduler.load(this, userId));
+        renderReminderRows(userId, reminders, reminderRows, reminderStatus);
+        MaterialButton addReminder = secondaryButton("+ Add meal reminder");
+        addReminder.setOnClickListener(v -> showAddReminderDialog(
+                userId, reminders, reminderRows, reminderStatus));
+        page.addView(addReminder);
+        MaterialButton enableReminders = primaryButton("Enable meal notifications");
+        enableReminders.setOnClickListener(v -> enableMealNotifications(userId, reminders, reminderStatus));
+        page.addView(enableReminders);
+
         MaterialButton save = primaryButton("Save profile");
         save.setOnClickListener(v -> {
             try {
@@ -514,6 +547,152 @@ public class MainActivity extends AppCompatActivity {
         page.addView(calories); page.addView(protein); page.addView(carbs); page.addView(fat);
         page.addView(save); page.addView(logout);
         replaceMainContent(page);
+    }
+
+    private void renderReminderRows(long userId, List<MealReminder> reminders,
+                                    LinearLayout container, TextView status) {
+        container.removeAllViews();
+        for (MealReminder reminder : reminders) {
+            MaterialCardView reminderCard = card();
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(6), dp(8), dp(6));
+
+            TextView name = label(reminder.name);
+            name.setTextSize(16);
+            name.setTypeface(name.getTypeface(), Typeface.BOLD);
+            name.setLayoutParams(new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            row.addView(name);
+
+            MaterialButton time = new MaterialButton(this);
+            time.setText(formatReminderTime(reminder.hour, reminder.minute));
+            time.setContentDescription("Set " + reminder.name + " reminder time");
+            time.setOnClickListener(v -> new TimePickerDialog(this, (picker, hour, minute) -> {
+                reminder.hour = hour;
+                reminder.minute = minute;
+                MealReminderScheduler.save(this, userId, reminders);
+                time.setText(formatReminderTime(hour, minute));
+                updateReminderStatus(status);
+            }, reminder.hour, reminder.minute, false).show());
+            row.addView(time);
+
+            if (!isDefaultReminder(reminder.id)) {
+                TextView remove = label("Remove");
+                remove.setTextColor(ContextCompat.getColor(this, R.color.nutri_primary_dark));
+                remove.setPadding(dp(8), dp(10), dp(4), dp(10));
+                remove.setOnClickListener(v -> new AlertDialog.Builder(this)
+                        .setTitle("Remove reminder?")
+                        .setMessage("Remove the daily " + reminder.name + " notification?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Remove", (dialog, which) -> {
+                            reminders.remove(reminder);
+                            MealReminderScheduler.save(this, userId, reminders);
+                            renderReminderRows(userId, reminders, container, status);
+                            updateReminderStatus(status);
+                        }).show());
+                row.addView(remove);
+            }
+
+            reminderCard.addView(row);
+            container.addView(reminderCard);
+        }
+        updateReminderStatus(status);
+    }
+
+    private void showAddReminderDialog(long userId, List<MealReminder> reminders,
+                                       LinearLayout container, TextView status) {
+        EditText name = field("Meal name");
+        new AlertDialog.Builder(this)
+                .setTitle("Add a meal reminder")
+                .setView(name)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Choose time", (dialog, which) -> {
+                    String mealName = name.getText().toString().trim();
+                    if (mealName.isEmpty()) {
+                        Toast.makeText(this, "Enter a meal name", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    MealReminder reminder = new MealReminder(
+                            "custom_" + java.util.UUID.randomUUID(), mealName, 18, 0);
+                    new TimePickerDialog(this, (picker, hour, minute) -> {
+                        reminder.hour = hour;
+                        reminder.minute = minute;
+                        reminders.add(reminder);
+                        MealReminderScheduler.save(this, userId, reminders);
+                        renderReminderRows(userId, reminders, container, status);
+                    }, reminder.hour, reminder.minute, false).show();
+                }).show();
+    }
+
+    private void enableMealNotifications(long userId, List<MealReminder> reminders, TextView status) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            String askedKey = NOTIFICATION_PERMISSION_ASKED + userId;
+            if (preferences.getBoolean(askedKey, false)) {
+                openNotificationSettings();
+                return;
+            }
+            preferences.edit().putBoolean(askedKey, true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQUEST_NOTIFICATION_PERMISSION);
+            return;
+        }
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            openNotificationSettings();
+            return;
+        }
+        MealReminderScheduler.save(this, userId, reminders);
+        updateReminderStatus(status);
+        Toast.makeText(this, "Daily meal reminders enabled", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_NOTIFICATION_PERMISSION) return;
+        long userId = preferences.getLong(USER_ID, -1);
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED && userId >= 0) {
+            MealReminderScheduler.save(this, userId, MealReminderScheduler.load(this, userId));
+            if (reminderStatusView != null) updateReminderStatus(reminderStatusView);
+            Toast.makeText(this, "Daily meal reminders enabled", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "Notifications are off. Tap Enable again to open notification settings.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void updateReminderStatus(TextView status) {
+        boolean enabled = NotificationManagerCompat.from(this).areNotificationsEnabled() &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED);
+        status.setText(enabled
+                ? "Notifications are allowed. Reminders repeat daily."
+                : "Notifications are off. Enable them to receive meal reminders.");
+    }
+
+    private void openNotificationSettings() {
+        Intent settingsIntent;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            settingsIntent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+        } else {
+            settingsIntent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+        }
+        startActivity(settingsIntent);
+    }
+
+    private boolean isDefaultReminder(String id) {
+        return "breakfast".equals(id) || "lunch".equals(id) || "dinner".equals(id);
+    }
+
+    private String formatReminderTime(int hour, int minute) {
+        int displayHour = hour % 12;
+        if (displayHour == 0) displayHour = 12;
+        return String.format(Locale.getDefault(), "%d:%02d %s", displayHour, minute,
+                hour < 12 ? "AM" : "PM");
     }
 
     private void setSpinnerSelection(Spinner spinner, String key) {
