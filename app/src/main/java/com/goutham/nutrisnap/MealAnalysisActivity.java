@@ -245,6 +245,10 @@ public class MealAnalysisActivity extends AppCompatActivity {
         EditText protein = numberField("Protein (g)");
         EditText carbs = numberField("Carbohydrates (g)");
         EditText fat = numberField("Fat (g)");
+        EditText[] nutritionFields = {calories, protein, carbs, fat};
+        double[] nutritionValues = {item.calories, item.protein, item.carbs, item.fat};
+        double[] previousQuantity = {item.quantityG};
+        boolean[] updatingNutrition = {false};
         quantity.setText(String.format(Locale.US, "%.1f", item.quantityG));
         calories.setText(String.format(Locale.US, "%.1f", item.calories));
         protein.setText(String.format(Locale.US, "%.1f", item.protein));
@@ -271,16 +275,53 @@ public class MealAnalysisActivity extends AppCompatActivity {
         card.setLayoutParams(params);
         itemContainer.addView(card);
 
-        for (EditText field : new EditText[]{name, quantity, calories, protein, carbs, fat}) {
-            field.addTextChangedListener(new android.text.TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-                @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
-                    item.name = name.getText().toString().trim();
-                    item.quantityG = parse(quantity);
-                    item.calories = parse(calories);
-                    item.protein = parse(protein);
-                    item.carbs = parse(carbs);
-                    item.fat = parse(fat);
+        name.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                item.name = s.toString().trim();
+            }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
+
+        quantity.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                double newQuantity = parse(quantity);
+                item.quantityG = newQuantity;
+                if (newQuantity > 0 && previousQuantity[0] > 0 &&
+                        Double.compare(newQuantity, previousQuantity[0]) != 0) {
+                    double scale = newQuantity / previousQuantity[0];
+                    for (int i = 0; i < nutritionValues.length; i++) {
+                        nutritionValues[i] *= scale;
+                    }
+                    updatingNutrition[0] = true;
+                    for (int i = 0; i < nutritionFields.length; i++) {
+                        nutritionFields[i].setText(String.format(Locale.US, "%.1f", nutritionValues[i]));
+                    }
+                    updatingNutrition[0] = false;
+                    previousQuantity[0] = newQuantity;
+                    item.calories = nutritionValues[0];
+                    item.protein = nutritionValues[1];
+                    item.carbs = nutritionValues[2];
+                    item.fat = nutritionValues[3];
+                    updateTotals();
+                }
+            }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
+
+        for (int i = 0; i < nutritionFields.length; i++) {
+            final int index = i;
+            nutritionFields[i].addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                    if (updatingNutrition[0]) return;
+                    double value = parse(nutritionFields[index]);
+                    nutritionValues[index] = value;
+                    if (index == 0) item.calories = value;
+                    else if (index == 1) item.protein = value;
+                    else if (index == 2) item.carbs = value;
+                    else item.fat = value;
                     updateTotals();
                 }
                 @Override public void afterTextChanged(android.text.Editable s) {}
